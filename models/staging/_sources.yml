@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: retail_api
+    database: RETAIL_ANALYTICS
+    schema: RAW
+    tables:
+      - name: api_users
+      - name: api_products
+      - name: api_carts
