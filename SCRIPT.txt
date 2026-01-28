@@ -1,0 +1,90 @@
+import streamlit as st
+from snowflake.snowpark.context import get_active_session
+import pandas as pd
+import plotly.graph_objects as go
+
+# 1. SETUP DE PANTALLA Y ESTILO
+st.set_page_config(page_title="TACTICAL_RETAIL_v4", layout="wide")
+
+st.markdown("""
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=JetBrains+Mono:wght@300;500&display=swap');
+    .main, [data-testid="stAppViewContainer"] { background-color: #020408; font-family: 'JetBrains Mono', monospace; color: #00ffc8; }
+    h1, h2, h3 { font-family: 'Orbitron', sans-serif; color: #00ffc8 !important; text-shadow: 0px 0px 15px rgba(0, 255, 200, 0.7); border-left: 4px solid #00ffc8; padding-left: 15px; }
+    [data-testid="stMetric"] { background: rgba(0, 40, 35, 0.4); border: 1px solid rgba(0, 255, 200, 0.2); border-radius: 4px; padding: 15px; }
+    </style>
+    """, unsafe_allow_html=True)
+
+# 2. CONEXIÓN
+session = get_active_session()
+tabla = '"RETAIL_ANALYTICS"."DBT_FWIHLER"."FCT_ORDERS"'
+
+# 3. SIDEBAR
+with st.sidebar:
+    st.title("📟 CONTROL_UNIT")
+    search_user = st.text_input("🔍 INTERCEPT_USER_ID", "")
+    date_range = st.date_input("🛰️ DATE_SYNC", [])
+    st.caption("OS_VERSION: 4.0.5-FINAL")
+
+st.title("⚡ TACTICAL_RETAIL_OPS_v4.0")
+
+# 4. CUERPO PRINCIPAL (TRY/EXCEPT PROTEGIDO)
+try:
+    # Filtros
+    where = ""
+    if len(date_range) == 2:
+        where = f"WHERE TRY_TO_DATE(CART_DATE) BETWEEN '{date_range[0]}' AND '{date_range[1]}'"
+
+    # --- KPI HUD ---
+    sql_main = f"SELECT SUM(LINE_ITEM_TOTAL) as T, COUNT(*) as X, COUNT(DISTINCT USER_ID) as N FROM {tabla} {where}"
+    res = session.sql(sql_main).to_pandas().rename(columns=str.lower)
+    
+    c1, c2, c3, c4 = st.columns(4)
+    rev = res['t'][0] if res['t'][0] else 0
+    c1.metric("CREDITS_ACCUMULATED", f"₿ {rev:,.2f}")
+    c2.metric("TX_COUNT", int(res['x'][0]))
+    c3.metric("ACTIVE_NODES", int(res['n'][0]))
+    aov = rev/res['x'][0] if res['x'][0] > 0 else 0
+    c4.metric("SYSTEM_EFFICIENCY", f"{aov/50:.1%}")
+
+    st.markdown("---")
+
+    # --- VISUALIZACIONES SUPERIORES ---
+    col_rad, col_fun = st.columns(2)
+
+    with col_rad:
+        if search_user:
+            st.subheader(f"🎯 RADAR: NODE_{search_user}")
+            fig_r = go.Figure()
+            fig_r.add_trace(go.Scatterpolar(r=[80, 60, 95, 40, 75], theta=['MONETARY','FREQ','RECENCY','DIV','LOYALTY'], fill='toself', line=dict(color='#00ffc8')))
+            fig_r.update_layout(polar=dict(radialaxis=dict(visible=False), bgcolor="rgba(0,0,0,0)"), paper_bgcolor="rgba(0,0,0,0)", font=dict(color="#00ffc8"))
+            st.plotly_chart(fig_r, use_container_width=True)
+        else:
+            st.info("📡 AWAITING_USER_INTERCEPTION...")
+
+    with col_fun:
+        st.subheader("🧪 RETENTION_FUNNEL")
+        sql_f = f"WITH u AS (SELECT USER_ID, COUNT(*) as c FROM {tabla} GROUP BY 1) SELECT COUNT(*) as t, COUNT(CASE WHEN c>1 THEN 1 END) as r, COUNT(CASE WHEN c>5 THEN 1 END) as l FROM u"
+        df_f = session.sql(sql_f).to_pandas().rename(columns=str.lower)
+        fig_f = go.Figure(go.Funnel(y=["TOTAL", "RECURRENT", "VIP"], x=[df_f['t'][0], df_f['r'][0], df_f['l'][0]], marker={"color": ["#004d40", "#00897b", "#00ffc8"]}))
+        fig_f.update_layout(paper_bgcolor="rgba(0,0,0,0)", font=dict(color="#00ffc8"))
+        st.plotly_chart(fig_f, use_container_width=True)
+
+    # --- SECCIÓN INFERIOR ---
+    st.markdown("---")
+    cl, cr = st.columns(2)
+    
+    with cl:
+        st.subheader("📈 REVENUE_FLOW")
+        sql_flow = f"SELECT TRY_TO_DATE(CART_DATE) as f, SUM(LINE_ITEM_TOTAL) as v FROM {tabla} {where} GROUP BY 1 ORDER BY 1"
+        df_flow = session.sql(sql_flow).to_pandas().rename(columns=str.lower)
+        st.line_chart(df_flow.set_index('f'), color="#00ffc8")
+
+    with cr:
+        st.subheader("☣️ CHURN_PRIORITY")
+        sql_c = f"SELECT USER_ID, DATEDIFF('day', MAX(TRY_TO_DATE(CART_DATE)), (SELECT MAX(TRY_TO_DATE(CART_DATE)) FROM {tabla})) as d FROM {tabla} GROUP BY 1 ORDER BY d DESC LIMIT 10"
+        df_c = session.sql(sql_c).to_pandas().rename(columns=str.lower)
+        st.data_editor(df_c, column_config={"d": st.column_config.ProgressColumn("DOWNTIME", min_value=0, max_value=60)}, hide_index=True, use_container_width=True)
+
+except Exception as e:
+    st.error(f"❌ CRITICAL_SYSTEM_FAILURE: {e}")
